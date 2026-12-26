@@ -941,45 +941,48 @@ export default function PixelLabImageGenerator() {
 
       const data = await response.json();
       
-      if (data.image && data.image.base64) {
-        const imageUrl = `data:image/png;base64,${data.image.base64}`;
-        const imageData = {
-          id: queueItem.id,
-          url: imageUrl,
-          prompt: queueItem.description,
-          originalPrompt: queueItem.originalPrompt,
-          selections: queueItem.selections || [],
-          width: queueItem.width,
-          height: queueItem.height,
-          timestamp: new Date().toISOString(),
-          settings: { ...queueItem },
-          negative_description: queueItem.negative_description,
-          outline: queueItem.outline,
-          shading: queueItem.shading,
-          detail: queueItem.detail,
-          text_guidance_scale: queueItem.text_guidance_scale,
-          no_background: queueItem.no_background,
-          seed: queueItem.seed
-        };
-        
-        setGeneratedImages(prev => {
-          const newImages = [imageData, ...prev];
-          // Auto-select the newest image
-          setCurrentImageIndex(0);
-          return newImages;
-        });
-        
-        // Update queue status
-        setQueue(prev => prev.map(item => 
-          item.id === queueItem.id 
-            ? { ...item, status: 'completed' }
-            : item
-        ));
-        
-        setProcessedCount(prev => prev + 1);
-        
-        return imageData;
+      const imageBase64 = data?.image?.base64;
+      if (typeof imageBase64 !== 'string' || imageBase64.trim() === '') {
+        throw new Error('Image generation returned no image data');
       }
+
+      const imageUrl = `data:image/png;base64,${imageBase64}`;
+      const imageData = {
+        id: queueItem.id,
+        url: imageUrl,
+        prompt: queueItem.description,
+        originalPrompt: queueItem.originalPrompt,
+        selections: queueItem.selections || [],
+        width: queueItem.width,
+        height: queueItem.height,
+        timestamp: new Date().toISOString(),
+        settings: { ...queueItem },
+        negative_description: queueItem.negative_description,
+        outline: queueItem.outline,
+        shading: queueItem.shading,
+        detail: queueItem.detail,
+        text_guidance_scale: queueItem.text_guidance_scale,
+        no_background: queueItem.no_background,
+        seed: queueItem.seed
+      };
+      
+      setGeneratedImages(prev => {
+        const newImages = [imageData, ...prev];
+        // Auto-select the newest image
+        setCurrentImageIndex(0);
+        return newImages;
+      });
+      
+      // Update queue status
+      setQueue(prev => prev.map(item => 
+        item.id === queueItem.id 
+          ? { ...item, status: 'completed' }
+          : item
+      ));
+      
+      setProcessedCount(prev => prev + 1);
+      
+      return imageData;
     } catch (err) {
       if (err.name === 'AbortError') {
         throw new Error('Generation cancelled');
@@ -992,6 +995,7 @@ export default function PixelLabImageGenerator() {
     if (processingRef.current) return;
     
     processingRef.current = true;
+    let completed = 0;
     
     try {
       const itemsToProcess = queueToProcess || queue.filter(item => item.status === 'pending');
@@ -1014,6 +1018,7 @@ export default function PixelLabImageGenerator() {
         try {
           setLoading(true);
           await generateImage(currentItem);
+          completed += 1;
         } catch (err) {
           setError(err.message);
           setQueue(prev => prev.map(item => 
@@ -1024,6 +1029,7 @@ export default function PixelLabImageGenerator() {
           
           // Stop queue on rate limit
           if (err.message.includes('Rate limit')) {
+            setSuccessMessage('');
             setQueueRunning(false);
             queueRunningRef.current = false;
             setQueue(prev => prev.map(item => 
@@ -1048,11 +1054,11 @@ export default function PixelLabImageGenerator() {
         }
       }
       
-      // Queue complete
-      setQueueRunning(false);
-      queueRunningRef.current = false;
-      const completed = queue.filter(item => item.status === 'completed').length;
-      setSuccessMessage(`Batch complete! Generated ${completed} images.`);
+      if (queueRunningRef.current && completed > 0) {
+        setSuccessMessage(`Batch complete! Generated ${completed} ${completed === 1 ? 'image' : 'images'}.`);
+      } else if (queueRunningRef.current) {
+        setSuccessMessage('');
+      }
       setProcessedCount(0);
       
     } finally {
@@ -1111,6 +1117,7 @@ export default function PixelLabImageGenerator() {
   };
 
   const stopQueue = () => {
+    setSuccessMessage('');
     setQueueRunning(false);
     queueRunningRef.current = false;
     if (abortControllerRef.current) {
